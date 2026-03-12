@@ -1,12 +1,20 @@
 import { getAllItemsService, getItemByIdService, createItemService, updateItemService } from '../services/itemService.js';
+import { parsePaginationParams } from '../utils/pagination.js';
 
 const getAllItems = async (req, res, next) => {
     try {
-        const items = await getAllItemsService();
+        const paginate = req.query.all !== 'true';
+        const paginationParams = paginate ? parsePaginationParams(req.query) : {};
+        const { items, pagination } = await getAllItemsService({
+            ...paginationParams,
+            search: req.query.q || '',
+            paginate
+        });
 
         res.status(200).json({
             success: true,
-            data: items
+            data: items,
+            ...(pagination ? { pagination } : {})
         });
     } catch (error) {
         next(error);

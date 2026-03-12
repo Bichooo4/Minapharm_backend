@@ -20,7 +20,7 @@ const getTotalReturns = async () => {
     return result.rows[0];
 };
 
-const getSalesByItem = async (itemId) => {
+const getSalesByItem = async ({ itemId, limit = 5 }) => {
     const query = itemId
         ? `
             SELECT
@@ -53,14 +53,15 @@ const getSalesByItem = async (itemId) => {
             INNER JOIN invoice_heads ih ON ih.id = idt.invoice_id
             INNER JOIN items i ON i.id = idt.item_id
             GROUP BY i.id, i.code, i.name
-            ORDER BY net_amount DESC, i.name ASC;
+            ORDER BY net_amount DESC, i.name ASC
+            LIMIT $1;
         `;
 
-    const result = await pool.query(query, itemId ? [itemId] : []);
+    const result = await pool.query(query, itemId ? [itemId] : [limit]);
     return result.rows;
 };
 
-const getSalesByCustomer = async (from, to) => {
+const getSalesByCustomer = async ({ from, to, customerId, limit = 5 }) => {
     let query = `
         SELECT
             c.id AS customer_id,
@@ -75,18 +76,38 @@ const getSalesByCustomer = async (from, to) => {
     `;
 
     const params = [];
+    const conditions = [];
 
-    if (from || to) {
-        const conditions = [];
-        if (from) { params.push(from); conditions.push(`ih.invoice_date >= $${params.length}`); }
-        if (to)   { params.push(to);   conditions.push(`ih.invoice_date <= $${params.length}`); }
+    if (customerId) {
+        params.push(customerId);
+        conditions.push(`c.id = $${params.length}`);
+    }
+
+    if (from) {
+        params.push(from);
+        conditions.push(`ih.invoice_date >= $${params.length}`);
+    }
+
+    if (to) {
+        params.push(to);
+        conditions.push(`ih.invoice_date <= $${params.length}`);
+    }
+
+    if (conditions.length > 0) {
         query += ` WHERE ${conditions.join(' AND ')}`;
     }
 
     query += `
         GROUP BY c.id, c.name, c.email
-        ORDER BY net_amount DESC, c.name ASC;
+        ORDER BY net_amount DESC, c.name ASC
     `;
+
+    if (!customerId) {
+        params.push(limit);
+        query += ` LIMIT $${params.length}`;
+    }
+
+    query += ';';
 
     const result = await pool.query(query, params);
     return result.rows;

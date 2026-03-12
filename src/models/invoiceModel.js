@@ -44,7 +44,35 @@ const createInvoiceDetail = async ({
     return result.rows[0];
 };
 
-const getAllInvoiceHeads = async (client = pool) => {
+const getAllInvoiceHeads = async ({ page, limit, offset } = {}, client = pool) => {
+    const baseQuery = `
+        SELECT
+            ih.*,
+            c.name AS customer_name,
+            c.email AS customer_email
+        FROM invoice_heads ih
+        INNER JOIN customers c ON c.id = ih.customer_id
+    `;
+
+    const countResult = await client.query(`
+        SELECT COUNT(*)::int AS total
+        FROM invoice_heads;
+    `);
+
+    const result = await client.query(`
+        ${baseQuery}
+        ORDER BY ih.invoice_date DESC, ih.id DESC
+        LIMIT $1
+        OFFSET $2;
+    `, [limit, offset]);
+
+    return {
+        rows: result.rows,
+        total: countResult.rows[0]?.total ?? 0
+    };
+};
+
+const getInvoiceHeadByCode = async (code, client = pool) => {
     const query = `
         SELECT
             ih.*,
@@ -52,11 +80,12 @@ const getAllInvoiceHeads = async (client = pool) => {
             c.email AS customer_email
         FROM invoice_heads ih
         INNER JOIN customers c ON c.id = ih.customer_id
-        ORDER BY ih.invoice_date DESC, ih.id DESC;
+        WHERE ih.code = $1
+        LIMIT 1;
     `;
 
-    const result = await client.query(query);
-    return result.rows;
+    const result = await client.query(query, [code]);
+    return result.rows[0];
 };
 
 const getInvoiceHeadById = async (id, client = pool) => {
@@ -95,4 +124,11 @@ const getInvoiceDetailsByInvoiceId = async (invoiceId, client = pool) => {
     return result.rows;
 };
 
-export { createInvoiceHead, createInvoiceDetail, getAllInvoiceHeads, getInvoiceHeadById, getInvoiceDetailsByInvoiceId };
+export {
+    createInvoiceHead,
+    createInvoiceDetail,
+    getAllInvoiceHeads,
+    getInvoiceHeadByCode,
+    getInvoiceHeadById,
+    getInvoiceDetailsByInvoiceId
+};

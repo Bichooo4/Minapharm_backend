@@ -3,9 +3,21 @@ import Conflict from '../errors/Conflict.js';
 import NotFound from '../errors/NotFound.js';
 import { getAllItems, getItemById, getItemByCode, createItem, updateItem } from '../models/itemModel.js';
 import { createStock, getStockByItemId, updateStockQuantity } from '../models/stockModel.js';
+import { buildPaginationMeta } from '../utils/pagination.js';
 
-const getAllItemsService = async () => {
-    return await getAllItems();
+const getAllItemsService = async ({ page, limit, offset, search, paginate }) => {
+    const { rows, total } = await getAllItems({ page, limit, offset, search, paginate });
+
+    return {
+        items: rows,
+        pagination: paginate
+            ? buildPaginationMeta({
+                page,
+                limit,
+                total
+            })
+            : null
+    };
 };
 
 const getItemByIdService = async (id) => {

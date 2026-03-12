@@ -1,4 +1,6 @@
 import { pool } from '../config/db.js';
+import { randomUUID } from 'node:crypto';
+import BadRequest from '../errors/BadRequest.js';
 import NotFound from '../errors/NotFound.js';
 import { getCustomerById } from '../models/customerModel.js';
 import { getStockByItemId, incrementStock, decrementStock } from '../models/stockModel.js';
@@ -6,13 +8,44 @@ import {
     createInvoiceHead,
     createInvoiceDetail,
     getAllInvoiceHeads,
+    getInvoiceHeadByCode,
     getInvoiceHeadById,
     getInvoiceDetailsByInvoiceId
 } from '../models/invoiceModel.js';
+import { buildPaginationMeta } from '../utils/pagination.js';
 
 const generateInvoiceCode = (invoiceType) => {
     const prefix = invoiceType === 'RETURN' ? 'RET' : 'SAL';
-    return `${prefix}-${Date.now()}`;
+    const now = new Date();
+    const datePart = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0')
+    ].join('');
+    const randomPart = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+
+    return `${prefix}-${datePart}-${randomPart}`;
+};
+
+const validateInvoiceType = (invoiceType) => {
+    if (!['SALE', 'RETURN'].includes(invoiceType)) {
+        throw new BadRequest('Invoice type must be either SALE or RETURN');
+    }
+};
+
+const generateUniqueInvoiceCode = async (invoiceType, client = pool) => {
+    validateInvoiceType(invoiceType);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+        const code = generateInvoiceCode(invoiceType);
+        const existingInvoice = await getInvoiceHeadByCode(code, client);
+
+        if (!existingInvoice) {
+            return code;
+        }
+    }
+
+    throw new BadRequest('Unable to generate a unique invoice code');
 };
 
 const getInvoiceByIdService = async (id, client = pool) => {
@@ -30,8 +63,38 @@ const getInvoiceByIdService = async (id, client = pool) => {
     };
 };
 
-const getAllInvoicesService = async () => {
-    return await getAllInvoiceHeads();
+const getInvoiceByCodeService = async (code, client = pool) => {
+    const invoiceHead = await getInvoiceHeadByCode(code, client);
+
+    if (!invoiceHead) {
+        throw new NotFound('Invoice not found');
+    }
+
+    const details = await getInvoiceDetailsByInvoiceId(invoiceHead.id, client);
+
+    return {
+        ...invoiceHead,
+        items: details
+    };
+};
+
+const getAllInvoicesService = async ({ page, limit, offset }) => {
+    const { rows, total } = await getAllInvoiceHeads({ page, limit, offset });
+
+    return {
+        invoices: rows,
+        pagination: buildPaginationMeta({
+            page,
+            limit,
+            total
+        })
+    };
+};
+
+const getInvoiceCodePreviewService = async (invoiceType) => {
+    return {
+        code: await generateUniqueInvoiceCode(invoiceType)
+    };
 };
 
 const createInvoiceService = async ({
@@ -51,6 +114,9 @@ const createInvoiceService = async ({
 
     try {
         await client.query('BEGIN');
+        const invoiceCode = code
+            ? (await getInvoiceHeadByCode(code, client) ? await generateUniqueInvoiceCode(invoice_type, client) : code)
+            : await generateUniqueInvoiceCode(invoice_type, client);
 
         let grandTotal = 0;
         const preparedItems = [];
@@ -80,7 +146,7 @@ const createInvoiceService = async ({
         }
 
         const invoiceHead = await createInvoiceHead({
-            code: code || generateInvoiceCode(invoice_type),
+            code: invoiceCode,
             customer_id,
             invoice_type,
             total_amount: grandTotal,
@@ -122,4 +188,10 @@ const createInvoiceService = async ({
     }
 };
 
-export { getAllInvoicesService, getInvoiceByIdService, createInvoiceService };
+export {
+    getAllInvoicesService,
+    getInvoiceByCodeService,
+    getInvoiceByIdService,
+    getInvoiceCodePreviewService,
+    createInvoiceService
+};
